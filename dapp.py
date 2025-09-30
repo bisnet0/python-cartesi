@@ -1,6 +1,8 @@
 from os import environ
 import logging
 import requests
+import traceback
+from py_expression_eval import Parser
 
 logging.basicConfig(level="INFO")
 logger = logging.getLogger(__name__)
@@ -10,10 +12,28 @@ logger.info(f"HTTP rollup_server url is {rollup_server}")
 
 def handle_advance(data):
     logger.info(f"Received advance request data {data}")
-    logger.info("Adding notice")
-    notice = {"payload": data["payload"]}
+
+    try:
+        payload_str = hex2str(data['payload'])
+        logger.info(f"Decoded payload: '{payload_str}'")
+
+        parser = Parser()
+        result = parser.parse(payload_str).evaluate({})
+        logger.info(f"Calculation result: {result}")
+
+        output_payload = str2hex(str(result))
+        
+    except Exception as e:
+        
+        logger.error(f"Error processing payload: {e}")
+        error_message = f"Error: {e}"
+        output_payload = str2hex(error_message)
+
+    logger.info(f"Adding notice with payload: {output_payload}")
+    notice = {"payload": output_payload}
     response = requests.post(rollup_server + "/notice", json=notice)
     logger.info(f"Received notice status {response.status_code} body {response.content}")
+    
     return "accept"
 
 def handle_inspect(data):
@@ -23,6 +43,18 @@ def handle_inspect(data):
     response = requests.post(rollup_server + "/report", json=report)
     logger.info(f"Received report status {response.status_code}")
     return "accept"
+
+def hex2str(hex):
+    """
+    Decodes a hex string into a regular string
+    """
+    return bytes.fromhex(hex[2:]).decode("utf-8")
+
+def str2hex(str):
+    """
+    Encodes a string as a hex string
+    """
+    return "0x" + str.encode("utf-8").hex()
 
 handlers = {
     "advance_state": handle_advance,
